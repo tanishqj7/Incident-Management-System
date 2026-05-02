@@ -81,15 +81,12 @@ class IncidentService:
         detail = incident.to_dict()
         detail["signals"] = signals
 
-        # Include RCA if present
-        if incident.rca_id:
-            result_rca = await self.db.execute(
-                select(RCA).where(RCA.id == incident.rca_id)
-            )
-            rca = result_rca.scalar_one_or_none()
-            detail["rca"] = rca.to_dict() if rca else None
-        else:
-            detail["rca"] = None
+        # Include RCA if present — query by incident_id (the authoritative FK on RCA)
+        result_rca = await self.db.execute(
+            select(RCA).where(RCA.incident_id == incident_id)
+        )
+        rca = result_rca.scalar_one_or_none()
+        detail["rca"] = rca.to_dict() if rca else None
 
         return detail
 

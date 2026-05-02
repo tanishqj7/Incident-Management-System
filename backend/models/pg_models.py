@@ -47,10 +47,18 @@ class Incident(Base):
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
     updated_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
     signal_count = Column(Integer, nullable=False, default=1)
-    rca_id = Column(String(36), ForeignKey("rca.id"), nullable=True)
-    mttr_seconds = Column(Float, nullable=True)  # Mean Time To Repair
+    # rca_id is a convenience denorm — the authoritative FK lives on RCA.incident_id
+    rca_id = Column(String(36), nullable=True)
+    mttr_seconds = Column(Float, nullable=True)
 
-    rca = relationship("RCA", back_populates="incident", foreign_keys=[rca_id], uselist=False)
+    # ONE-TO-ONE: RCA owns the FK (incident_id); we access it via back_populates
+    rca = relationship(
+        "RCA",
+        back_populates="incident",
+        foreign_keys="RCA.incident_id",
+        uselist=False,
+        lazy="select",
+    )
 
     __table_args__ = (
         Index("ix_incidents_component_status", "component_id", "status"),
@@ -78,6 +86,7 @@ class RCA(Base):
     __tablename__ = "rca"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    # This is the single source-of-truth FK for the one-to-one relationship
     incident_id = Column(String(36), ForeignKey("incidents.id"), nullable=False, unique=True)
     start_time = Column(DateTime(timezone=True), nullable=False)
     end_time = Column(DateTime(timezone=True), nullable=False)
@@ -86,7 +95,13 @@ class RCA(Base):
     prevention_steps = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
-    incident = relationship("Incident", back_populates="rca", foreign_keys=[incident_id])
+    # MANYTOONE from RCA → Incident (many RCAs could theoretically exist per incident,
+    # but unique=True on incident_id enforces one-to-one at the DB level)
+    incident = relationship(
+        "Incident",
+        back_populates="rca",
+        foreign_keys=[incident_id],
+    )
 
     def to_dict(self):
         return {
